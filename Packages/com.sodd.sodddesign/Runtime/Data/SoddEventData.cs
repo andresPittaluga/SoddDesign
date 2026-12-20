@@ -13,7 +13,7 @@ namespace Sodd.Design
     public enum SoddUnit { Auto, Linear, dB, Semitones }
     public enum SoddLfoShape { Sine, Triangle, Square, SawUp, SawDown, Random }
     public enum SoddRolloff { Logarithmic, Linear, Custom }
-    public enum SoddFadeCurve { Linear, EqualPower, Exponential, SCurve }
+    public enum SoddFadeCurve { Linear, EqualPower, Exponential, SCurve, Fmod }
     public enum SoddCompareOp { Greater, GreaterOrEqual, Less, LessOrEqual, Equal, NotEqual }
     public enum SoddStopMode { Immediate, AllowFadeOut }
 
@@ -56,6 +56,7 @@ namespace Sodd.Design
         // Random / RandomScaledByParameter
         public float min, max;
         public SoddUnit unit = SoddUnit.Auto;
+        /// <summary>true: a new value per region triggered (instrument properties). Event and track properties always use one per instance.</summary>
         public bool perTrigger = true;
         // ParameterCurve / RandomScaledByParameter / LFO sync
         public string parameter;
@@ -92,7 +93,7 @@ namespace Sodd.Design
         public float maxDistance = 50f;
         public SoddRolloff rolloff = SoddRolloff.Logarithmic;
         public SoddCurve customRolloff = new SoddCurve();
-        public float doppler = 1f;
+        public float doppler;
         public float spread;
     }
 
@@ -150,6 +151,9 @@ namespace Sodd.Design
         public float fadeOut;
         public SoddFadeCurve fadeInCurve = SoddFadeCurve.Linear;
         public SoddFadeCurve fadeOutCurve = SoddFadeCurve.Linear;
+        /// <summary>Bend of the Fmod curve, like FMOD's curveShape: 0 = linear, above 0 = louder along the fade, below 0 = quieter.</summary>
+        public float fadeInBend = SoddModulation.FmodDefaultBend;
+        public float fadeOutBend = SoddModulation.FmodDefaultBend;
         public SoddInstrument instrument = new SoddInstrument();
         public float End => start + length;
     }

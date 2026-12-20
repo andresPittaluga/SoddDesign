@@ -41,9 +41,8 @@ namespace Sodd.Design.Tests
             Assert.AreEqual(AudioClipLoadType.Streaming, music.loadType);
             var step = plan.First(c => c.path.EndsWith("footstep_01.wav"));
             Assert.AreEqual(AudioClipLoadType.DecompressOnLoad, step.loadType);
-            Assert.IsTrue(step.mono, "solo se usa en eventos 3D");
-            var kick = plan.First(c => c.path.EndsWith("kick.wav"));
-            Assert.IsFalse(kick.mono, "kick también se usa en la música 2D");
+            foreach (var c in plan)
+                Assert.AreEqual(((UnityEditor.AudioImporter)UnityEditor.AssetImporter.GetAtPath(c.path)).forceToMono, c.mono, "mono is the sound designer's call: " + c.path);
         }
     }
 }

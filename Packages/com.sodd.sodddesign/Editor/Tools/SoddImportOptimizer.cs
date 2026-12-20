@@ -29,7 +29,7 @@ namespace Sodd.Design.Editor
 
         public static List<Change> Plan()
         {
-            var usage = new Dictionary<string, (bool only3D, bool musicLoop, float maxLen)>();
+            var usage = new Dictionary<string, (bool sfx, bool musicLoop, float maxLen)>();
             foreach (var a in SoddProjectFiles.AllEventAssets())
             {
                 var d = a.data;
@@ -41,8 +41,8 @@ namespace Sodd.Design.Editor
                             string path = AssetDatabase.GetAssetPath(a.clips[c.clipIndex]);
                             bool music = (t.type == SoddTrackType.Music || t.type == SoddTrackType.Ambience) && (r.instrument.loop || d.loopRegions.Length > 0);
                             usage.TryGetValue(path, out var u);
-                            if (!usage.ContainsKey(path)) u = (true, false, 0f);
-                            usage[path] = (u.only3D && d.is3D, u.musicLoop || music, Mathf.Max(u.maxLen, a.clips[c.clipIndex].length));
+                            if (!usage.ContainsKey(path)) u = (false, false, 0f);
+                            usage[path] = (u.sfx || !(t.type == SoddTrackType.Music || t.type == SoddTrackType.Ambience), u.musicLoop || music, Mathf.Max(u.maxLen, a.clips[c.clipIndex].length));
                         }
             }
             var plan = new List<Change>();
@@ -50,13 +50,14 @@ namespace Sodd.Design.Editor
             {
                 var imp = AssetImporter.GetAtPath(kv.Key) as AudioImporter;
                 if (imp == null) continue;
-                var (only3D, musicLoop, len) = kv.Value;
-                var ch = new Change { path = kv.Key, mono = only3D };
-                if (len > 6f || musicLoop) { ch.loadType = AudioClipLoadType.Streaming; ch.format = AudioCompressionFormat.Vorbis; ch.quality = 0.6f; ch.reason = musicLoop ? "música/ambiente en loop" : "largo (> 6 s)"; }
+                var (sfx, musicLoop, len) = kv.Value;
+                var ch = new Change { path = kv.Key, mono = imp.forceToMono };
+                // A streamed clip opens its file on every play and starts late: never for a clip that a SFX layer uses.
+                if (!sfx && (len > 6f || musicLoop)) { ch.loadType = AudioClipLoadType.Streaming; ch.format = AudioCompressionFormat.Vorbis; ch.quality = 0.6f; ch.reason = musicLoop ? "música/ambiente en loop" : "largo (> 6 s)"; }
                 else if (len < 1f) { ch.loadType = AudioClipLoadType.DecompressOnLoad; ch.format = AudioCompressionFormat.ADPCM; ch.quality = 1f; ch.reason = "corto (< 1 s)"; }
-                else { ch.loadType = AudioClipLoadType.CompressedInMemory; ch.format = AudioCompressionFormat.Vorbis; ch.quality = 0.7f; ch.reason = "medio (1–6 s)"; }
+                else { ch.loadType = AudioClipLoadType.CompressedInMemory; ch.format = AudioCompressionFormat.Vorbis; ch.quality = 0.7f; ch.reason = len > 6f ? "SFX largo: en memoria" : "medio (1–6 s)"; }
                 var s = imp.defaultSampleSettings;
-                ch.differs = s.loadType != ch.loadType || s.compressionFormat != ch.format || imp.forceToMono != ch.mono ||
+                ch.differs = s.loadType != ch.loadType || s.compressionFormat != ch.format || 
                              (ch.format == AudioCompressionFormat.Vorbis && Mathf.Abs(s.quality - ch.quality) > 0.01f) ||
                              s.sampleRateSetting != AudioSampleRateSetting.OptimizeSampleRate;
                 plan.Add(ch);
@@ -78,7 +79,6 @@ namespace Sodd.Design.Editor
                     s.loadType = ch.loadType; s.compressionFormat = ch.format; s.quality = ch.quality;
                     s.sampleRateSetting = AudioSampleRateSetting.OptimizeSampleRate;
                     imp.defaultSampleSettings = s;
-                    imp.forceToMono = ch.mono;
                     imp.loadInBackground = ch.loadType == AudioClipLoadType.Streaming;
                     imp.SaveAndReimport();
                     n++;

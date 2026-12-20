@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.13] - 2026-12-19
+- Los moduladores Random del evento y de los tracks sortean un valor por disparo, común a todas las capas (como el master de FMOD). Antes cada región tenía el suyo y las capas se separaban.
+- Dos propiedades con moduladores Random (pitch del evento y del instrumento, volumen y pitch) ya no sortean el mismo número.
+- Fades por muestra (`SoddRegionFade`): antes se aplicaban una vez por frame y el ataque de los sonidos cortos variaba. Curva nueva `Fmod`, la de FMOD Studio, con su curvatura (`fadeInBend`, `fadeOutBend`). El timeline dibuja la forma real del fade.
+- Las voces libres del pool ya no cuentan como sonando. Con `maxVoices` mayor que las voces reales de Unity dejaban mudos a los demás sonidos.
+- `doppler` vale 0 por defecto (antes 1).
+- Los clips del registro se cargan al arrancar, de a poco, para que la primera reproducción no salga tarde.
+- Optimizador: un clip que usa un SFX nunca queda en Streaming, y ya no cambia Force To Mono.
+- `fmod_to_sodd.py`: el rango de los Random de pitch era la mitad del de FMOD; importa la forma de los fades.
+- Studio: al abrir un evento se ven al menos 2 s. El botón de encuadre y F siguen ajustando al largo del evento.
+
 ## [0.1.12] - 2026-11-25
 - El alto de cada track se guarda por nombre: sigue a su track al reordenar, borrar o duplicar otros y al deshacer; al renombrar un track, su alto pasa al nombre nuevo.
 

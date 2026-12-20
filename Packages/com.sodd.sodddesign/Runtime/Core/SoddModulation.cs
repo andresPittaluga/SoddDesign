@@ -15,6 +15,14 @@ namespace Sodd.Design
         public uint triggerSeed;
         /// <summary>Semilla por instancia (fija durante la vida de la instancia).</summary>
         public uint instanceSeed;
+        /// <summary>Separates the random draws of properties that share a seed.</summary>
+        public int salt;
+
+        /// <summary>The same context for another property, so both do not draw the same random number.</summary>
+        public SoddModContext Salted(int s) { var c = this; c.salt = s; return c; }
+
+        /// <summary>For event and track properties: one value per instance, whatever region asks.</summary>
+        public SoddModContext ForEvent(int s) { var c = this; c.salt = s; c.triggerSeed = instanceSeed; return c; }
     }
 
     /// <summary>Evaluación de propiedades modulables. Se llama por instancia en Update (no por sample).</summary>
@@ -22,6 +30,24 @@ namespace Sodd.Design
     {
         /// <summary>Los slots &gt;= GlobalOffset referencian parámetros globales.</summary>
         public const int GlobalOffset = 1024;
+
+        // Instrument pitch uses salt 0.
+        public const int SaltInstrumentVolume = 1000, SaltStartOffset = 2000, SaltEventVolume = 3000, SaltEventPitch = 4000, SaltTrack = 5000;
+
+        /// <summary>The context the engine uses for the property at a JSON pointer of the event, for tools that show its value.</summary>
+        public static SoddModContext ContextFor(string pointer, SoddModContext ctx)
+        {
+            if (pointer.StartsWith("/volume")) return ctx.ForEvent(SaltEventVolume);
+            if (pointer.StartsWith("/pitch")) return ctx.ForEvent(SaltEventPitch);
+            if (pointer.Contains("/instrument/volume")) return ctx.Salted(SaltInstrumentVolume);
+            if (pointer.Contains("/instrument/startOffset")) return ctx.Salted(SaltStartOffset);
+            if (pointer.StartsWith("/tracks/") && !pointer.Contains("/instrument/"))
+            {
+                int end = pointer.IndexOf('/', 8);
+                if (end > 0 && int.TryParse(pointer.Substring(8, end - 8), out int track)) return ctx.ForEvent(SaltTrack + track);
+            }
+            return ctx;
+        }
 
         public static float GetParam(int slot, ref SoddModContext ctx)
         {
@@ -76,13 +102,13 @@ namespace Sodd.Design
                 case SoddModulatorType.Random:
                     {
                         uint seed = m.perTrigger ? ctx.triggerSeed : ctx.instanceSeed;
-                        float r = Mathf.Lerp(m.min, m.max, Hash01(seed, index + 17));
+                        float r = Mathf.Lerp(m.min, m.max, Hash01(seed, index + 17 + ctx.salt));
                         return ConvertUnit(r, m.unit, kind);
                     }
                 case SoddModulatorType.RandomScaledByParameter:
                     {
                         uint seed = m.perTrigger ? ctx.triggerSeed : ctx.instanceSeed;
-                        float r = Mathf.Lerp(m.min, m.max, Hash01(seed, index + 31));
+                        float r = Mathf.Lerp(m.min, m.max, Hash01(seed, index + 31 + ctx.salt));
                         float scale = m.curve.points != null && m.curve.points.Length > 0 ? m.curve.Evaluate(GetParam(m.paramSlot, ref ctx)) : 1f;
                         if (m.unit == SoddUnit.Linear) return ConvertUnit(1f + (r - 1f) * scale, m.unit, kind);
                         return ConvertUnit(r * scale, m.unit, kind);
@@ -158,7 +184,12 @@ namespace Sodd.Design
             return r;
         }
 
-        public static float FadeShape(float x, SoddFadeCurve c)
+        /// <summary>curveShape of FMOD Studio's default fade: -3 dB at half the fade.</summary>
+        public const float FmodDefaultBend = 0.25471893f;
+        /// <summary>Exponent per unit of bend. Fitted to renders of FMOD 2.03.</summary>
+        const float FmodBendRate = 6.92036f;
+
+        public static float FadeShape(float x, SoddFadeCurve c, float bend = FmodDefaultBend)
         {
             x = Mathf.Clamp01(x);
             switch (c)
@@ -166,6 +197,11 @@ namespace Sodd.Design
                 case SoddFadeCurve.EqualPower: return Mathf.Sin(x * Mathf.PI * 0.5f);
                 case SoddFadeCurve.Exponential: return x * x;
                 case SoddFadeCurve.SCurve: return x * x * (3f - 2f * x);
+                case SoddFadeCurve.Fmod:
+                    {
+                        float a = bend * FmodBendRate;
+                        return Mathf.Abs(a) < 1e-3f ? x : (1f - Mathf.Exp(-a * x)) / (1f - Mathf.Exp(-a));
+                    }
                 default: return x;
             }
         }

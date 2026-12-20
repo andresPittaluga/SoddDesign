@@ -24,10 +24,13 @@ namespace Sodd.Design
         readonly SoddSimpleDelay _delay;
         readonly AudioEchoFilter _echo;
         readonly AudioReverbFilter _reverb;
+        /// <summary>Fades of the region. First in the chain, so echoes and reverb tails are not cut by them.</summary>
+        public readonly SoddRegionFade Fade;
 
         public SoddVoiceEffects(GameObject go)
         {
             // El orden de AddComponent define el orden de proceso.
+            Fade = Add<SoddRegionFade>(go);
             _hp = Add<AudioHighPassFilter>(go);
             _lp = Add<AudioLowPassFilter>(go);
             _eq = Add<SoddThreeEQ>(go);
@@ -56,6 +59,7 @@ namespace Sodd.Design
         {
             _hp.enabled = _lp.enabled = _eq.enabled = _dist.enabled = _sat.enabled = _crush.enabled = _ring.enabled = false;
             _chorus.enabled = _trem.enabled = _pan.enabled = _comp.enabled = _delay.enabled = _echo.enabled = _reverb.enabled = false;
+            Fade.enabled = false;
         }
 
         public void Configure(SoddEffect[] effects)

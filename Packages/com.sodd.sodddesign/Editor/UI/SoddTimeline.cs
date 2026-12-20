@@ -642,6 +642,15 @@ namespace Sodd.Design.Editor
             md.SetAllIndices(new ushort[] { 0, 1, 2, 2, 3, 0 });
         }
 
+        /// <summary>Darkens what a fade removes, with the real shape of its curve (silent at x0, full at x1).</summary>
+        static void FadeShade(Painter2D p, Rect rect, float x0, float x1, SoddFadeCurve curve, float bend)
+        {
+            p.BeginPath(); p.MoveTo(new Vector2(x0, rect.y)); p.LineTo(new Vector2(x1, rect.y));
+            for (int i = 11; i >= 0; i--)
+                p.LineTo(new Vector2(Mathf.Lerp(x0, x1, i / 12f), Mathf.Lerp(rect.yMax, rect.y, SoddModulation.FadeShape(i / 12f, curve, bend))));
+            p.ClosePath(); p.Fill();
+        }
+
         void DrawOverlay(MeshGenerationContext mgc)
         {
             var p = mgc.painter2D;
@@ -659,12 +668,12 @@ namespace Sodd.Design.Editor
                         if (fi > 0)
                         {
                             float fx = rect.x + fi * _s.PixelsPerSecond;
-                            p.BeginPath(); p.MoveTo(new Vector2(rect.x, rect.y)); p.LineTo(new Vector2(fx, rect.y)); p.LineTo(new Vector2(rect.x, rect.yMax)); p.ClosePath(); p.Fill();
+                            FadeShade(p, rect, rect.x, fx, regs[g].fadeInCurve, regs[g].fadeInBend);
                         }
                         if (fo > 0)
                         {
                             float fx = rect.xMax - fo * _s.PixelsPerSecond;
-                            p.BeginPath(); p.MoveTo(new Vector2(fx, rect.y)); p.LineTo(new Vector2(rect.xMax, rect.y)); p.LineTo(new Vector2(rect.xMax, rect.yMax)); p.ClosePath(); p.Fill();
+                            FadeShade(p, rect, rect.xMax, fx, regs[g].fadeOutCurve, regs[g].fadeOutBend);
                         }
                         bool sel = t == _s.SelTrack && g == _s.SelRegion;
                         // handles de fade (círculos arriba)

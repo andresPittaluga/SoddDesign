@@ -143,10 +143,14 @@ namespace Sodd.Design
                     var go = new GameObject("Voice " + i);
                     go.hideFlags = voiceRoot.gameObject.hideFlags;
                     go.transform.SetParent(voiceRoot, false);
+                    // Inactive while it is built: an active AudioSource starts with playOnAwake and an idle voice would hold a real one.
+                    go.SetActive(false);
                     v.transform = go.transform;
                     v.source = go.AddComponent<AudioSource>();
                     v.source.playOnAwake = false;
                     v.effects = new SoddVoiceEffects(go);
+                    go.SetActive(true);
+                    v.source.Stop();
                 }
                 _voices[i] = v;
             }
@@ -540,10 +544,12 @@ namespace Sodd.Design
             if (clip == null && !Headless) return;
 
             var ctx = Ctx(s, seed, s.elapsed);
-            float semis = SoddModulation.Evaluate(ev.pitch, SoddPropKind.Semitones, ref ctx) + SoddModulation.Evaluate(ins.pitch, SoddPropKind.Semitones, ref ctx) + clipRef.pitch;
+            var evCtx = ctx.ForEvent(SoddModulation.SaltEventPitch);
+            float semis = SoddModulation.Evaluate(ev.pitch, SoddPropKind.Semitones, ref evCtx) + SoddModulation.Evaluate(ins.pitch, SoddPropKind.Semitones, ref ctx) + clipRef.pitch;
             float ratio = Mathf.Clamp(SoddModulation.SemitonesToRatio(semis) * s.pitchScale, 0.05f, 4f);
             float clipLen = clip != null ? clip.length : HeadlessClipLength;
-            float clipOffset = offset * ratio + Mathf.Max(0f, SoddModulation.Evaluate(ins.startOffset, SoddPropKind.Generic, ref ctx) + clipRef.startOffset);
+            var offCtx = ctx.Salted(SoddModulation.SaltStartOffset);
+            float clipOffset = offset * ratio + Mathf.Max(0f, SoddModulation.Evaluate(ins.startOffset, SoddPropKind.Generic, ref offCtx) + clipRef.startOffset);
             if (ins.loop && clipLen > 0f) clipOffset %= clipLen;
             else if (clipOffset >= clipLen) return;
 
@@ -576,6 +582,8 @@ namespace Sodd.Design
                 src.outputAudioMixerGroup = bus.MixerGroup;
                 v.transform.position = s.position;
                 v.effects?.Configure(ev.tracks[ti].effects);
+                v.effects?.Fade.SetShape(region);
+                v.effects?.Fade.SetStart(v.regionStartDsp);
                 src.timeSamples = Mathf.Clamp((int)(clipOffset * clip.frequency), 0, Mathf.Max(0, clip.samples - 1));
                 src.PlayScheduled(dsp);
                 src.SetScheduledEndTime(v.endDsp);
@@ -716,26 +724,33 @@ namespace Sodd.Design
             float local = (float)(_dsp - v.regionStartDsp);
             var ctx = Ctx(s, v.seed, s.elapsed);
 
-            float db = SoddModulation.Evaluate(ev.volume, SoddPropKind.GainDb, ref ctx)
-                     + SoddModulation.Evaluate(track.volume, SoddPropKind.GainDb, ref ctx);
+            // Event and track properties draw one random value per instance, shared by every region, like FMOD's event master.
+            var evVol = ctx.ForEvent(SoddModulation.SaltEventVolume);
+            var trVol = ctx.ForEvent(SoddModulation.SaltTrack + v.track);
+            float db = SoddModulation.Evaluate(ev.volume, SoddPropKind.GainDb, ref evVol)
+                     + SoddModulation.Evaluate(track.volume, SoddPropKind.GainDb, ref trVol);
             var vctx = ctx; vctx.time = Mathf.Max(0f, local);
-            db += SoddModulation.Evaluate(ins.volume, SoddPropKind.GainDb, ref vctx) + v.clipDb;
+            var volCtx = vctx.Salted(SoddModulation.SaltInstrumentVolume);
+            db += SoddModulation.Evaluate(ins.volume, SoddPropKind.GainDb, ref volCtx) + v.clipDb;
 
             float fade = 1f;
-            if (region.fadeIn > 0f) fade *= SoddModulation.FadeShape(local / region.fadeIn, region.fadeInCurve);
-            if (region.fadeOut > 0f) fade *= SoddModulation.FadeShape((region.length - local) / region.fadeOut, region.fadeOutCurve);
+            if (region.fadeIn > 0f) fade *= SoddModulation.FadeShape(local / region.fadeIn, region.fadeInCurve, region.fadeInBend);
+            if (region.fadeOut > 0f) fade *= SoddModulation.FadeShape((region.length - local) / region.fadeOut, region.fadeOutCurve, region.fadeOutBend);
 
             var bus = Buses.FindOrMaster(TrackBus(ev, track));
-            float gain = SoddModulation.DbToLinear(db) * fade * bus.EffectiveGain * s.volumeScale;
-            if (s.state == SoddInstanceState.Stopping) gain *= stopGain;
+            float unfaded = SoddModulation.DbToLinear(db) * bus.EffectiveGain * s.volumeScale;
+            if (s.state == SoddInstanceState.Stopping) unfaded *= stopGain;
+            float gain = unfaded * fade;
             v.gain = gain;
             v.audibility = gain * EstimateAudibility(s);
             bus.Meter += gain;
 
             var src = v.source;
             if (src == null) return;
-            src.volume = gain;
-            float semis = SoddModulation.Evaluate(ev.pitch, SoddPropKind.Semitones, ref ctx) + SoddModulation.Evaluate(ins.pitch, SoddPropKind.Semitones, ref vctx) + v.clipSemis;
+            // The region's fades run per sample in SoddRegionFade: per frame they would move the attack of short sounds.
+            src.volume = unfaded;
+            var evPitch = ctx.ForEvent(SoddModulation.SaltEventPitch);
+            float semis = SoddModulation.Evaluate(ev.pitch, SoddPropKind.Semitones, ref evPitch) + SoddModulation.Evaluate(ins.pitch, SoddPropKind.Semitones, ref vctx) + v.clipSemis;
             src.pitch = Mathf.Clamp(SoddModulation.SemitonesToRatio(semis) * s.pitchScale, 0.05f, 4f);
             src.panStereo = Mathf.Clamp(SoddModulation.Evaluate(track.pan, SoddPropKind.Generic, ref ctx), -1f, 1f);
             src.reverbZoneMix = Mathf.Clamp01(1f + SoddModulation.Evaluate(track.reverbSend, SoddPropKind.Generic, ref ctx));
@@ -849,7 +864,7 @@ namespace Sodd.Design
             {
                 var v = _voices[s.voices[k]];
                 v.startDsp += d; v.endDsp += d; v.regionStartDsp += d;
-                if (v.source != null) { v.source.UnPause(); v.source.SetScheduledEndTime(v.endDsp); }
+                if (v.source != null) { v.effects?.Fade.SetStart(v.regionStartDsp); v.source.UnPause(); v.source.SetScheduledEndTime(v.endDsp); }
             }
         }
 
@@ -880,6 +895,17 @@ namespace Sodd.Design
                 };
             }
             return n;
+        }
+
+        /// <summary>Pitch (semitones) that a voice gets from its event and from its instrument (tests).</summary>
+        internal void VoicePitch(int i, out float eventSemis, out float instrumentSemis)
+        {
+            var v = _voices[i];
+            var s = _instances[v.owner];
+            var ctx = Ctx(s, v.seed, 0f);
+            var evCtx = ctx.ForEvent(SoddModulation.SaltEventPitch);
+            eventSemis = SoddModulation.Evaluate(s.ev.pitch, SoddPropKind.Semitones, ref evCtx);
+            instrumentSemis = SoddModulation.Evaluate(s.ev.tracks[v.track].regions[v.region].instrument.pitch, SoddPropKind.Semitones, ref ctx);
         }
 
         /// <summary>Datos de una voz (tests): owner, inicio y fin programados en dsp.</summary>

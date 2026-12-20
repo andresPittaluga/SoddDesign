@@ -47,8 +47,9 @@ def convert_mods(objs, owner, path, warn, where):
         if cls == 'RandomizerModulator':
             amt = F(mo, 'amount')
             if prop == 'pitch':
+                # The amount is a % of the 24 semitones to each side (measured on FMOD 2.03 renders); without one FMOD uses 0.
                 st = amt * 0.24
-                pitch.append({'type': 'Random', 'min': rnd(-st / 2, 3), 'max': rnd(st / 2, 3), 'unit': 'Semitones'})
+                if st: pitch.append({'type': 'Random', 'min': rnd(-st, 3), 'max': rnd(st, 3), 'unit': 'Semitones'})
             elif prop == 'volume':
                 vol.append({'type': 'Random', 'min': rnd(-amt, 2), 'max': 0, 'unit': 'dB'})
             elif prop == 'startOffset': pass  # read by inst_region, it needs the clip length
@@ -264,6 +265,10 @@ def convert(objs, ev, fmod_root, unity_root, warn):
         if c is None: return 0.0
         a, b = objs.get((R(c, 'startPoint') or [None])[0]), objs.get((R(c, 'endPoint') or [None])[0])
         return max(0.0, F(b, 'position') - F(a, 'position')) if a is not None and b is not None else 0.0
+    def fade_bend(inst, rel_name):
+        """FMOD bends a fade with curveShape (0 = linear, 0.25 = default). The sign flips between fade in and fade out."""
+        c = objs.get((R(inst, rel_name) or [None])[0])
+        return F(objs.get((R(c, 'startPoint') or [None])[0]), 'curveShape') * (-1 if rel_name == 'fadeInCurve' else 1)
     def inst_region(m, start_override=None):
         mo = objs.get(m)
         if mo is None: return None
@@ -371,6 +376,11 @@ def convert(objs, ev, fmod_root, unity_root, warn):
         fi, fo = fade(mo, 'fadeInCurve'), fade(mo, 'fadeOutCurve')
         if fi > 0: reg['fadeIn'] = rnd(fi)
         if fo > 0: reg['fadeOut'] = rnd(fo)
+        for key, dur in (('fadeInCurve', fi), ('fadeOutCurve', fo)):
+            bend = fade_bend(mo, key)
+            if dur > 0 and abs(bend) > 0.005:
+                reg[key] = 'Fmod'
+                if abs(bend - 0.2547) > 0.005: reg[key.replace('Curve', 'Bend')] = rnd(bend)
         return reg
 
     tracks = []

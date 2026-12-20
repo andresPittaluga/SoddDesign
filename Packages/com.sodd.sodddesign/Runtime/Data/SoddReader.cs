@@ -20,7 +20,7 @@ namespace Sodd.Design
         static readonly string[] EventKeys = { "$schema", "id", "path", "description", "tags", "is3D", "spatial", "bus", "priority", "maxInstances", "stealMode", "cooldown", "networkMode", "volume", "pitch", "parameters", "tracks", "loopRegions", "markers" };
         static readonly string[] SpatialKeys = { "spatialBlend", "minDistance", "maxDistance", "rolloff", "customRolloff", "doppler", "spread" };
         static readonly string[] TrackKeys = { "name", "type", "volume", "pan", "reverbSend", "mute", "solo", "bus", "effects", "regions" };
-        static readonly string[] RegionKeys = { "name", "start", "length", "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "instrument" };
+        static readonly string[] RegionKeys = { "name", "start", "length", "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "fadeInBend", "fadeOutBend", "instrument" };
         static readonly string[] InstrumentKeys = { "type", "clips", "clip", "avoidRepeat", "sequenceScope", "loop", "nestedEvent", "volume", "pitch", "startOffset" };
         static readonly string[] ClipKeys = { "guid", "path", "weight", "volume", "pitch", "startOffset" };
         static readonly string[] ModPropKeys = { "base", "modulators" };
@@ -214,7 +214,7 @@ namespace Sodd.Design
                 e.spatial.maxDistance = Num(sp, "maxDistance", "/spatial", 50f, 0f);
                 e.spatial.rolloff = Enum(sp, "rolloff", "/spatial", SoddRolloff.Logarithmic);
                 e.spatial.customRolloff = ReadCurve(sp["customRolloff"], "/spatial/customRolloff");
-                e.spatial.doppler = Num(sp, "doppler", "/spatial", 1f, 0f, 5f);
+                e.spatial.doppler = Num(sp, "doppler", "/spatial", 0f, 0f, 5f);
                 e.spatial.spread = Num(sp, "spread", "/spatial", 0f, 0f, 360f);
                 if (e.spatial.maxDistance < e.spatial.minDistance) Err("/spatial", "maxDistance debe ser >= minDistance");
                 if (e.spatial.rolloff == SoddRolloff.Custom && e.spatial.customRolloff.points.Length == 0) Warn("/spatial", "rolloff Custom sin 'customRolloff': se usa Logarithmic");
@@ -374,6 +374,8 @@ namespace Sodd.Design
             if (r.fadeIn + r.fadeOut > r.length + 1e-4f) Warn(path, "fadeIn + fadeOut es mayor que length");
             r.fadeInCurve = Enum(n, "fadeInCurve", path, SoddFadeCurve.Linear);
             r.fadeOutCurve = Enum(n, "fadeOutCurve", path, SoddFadeCurve.Linear);
+            r.fadeInBend = Num(n, "fadeInBend", path, SoddModulation.FmodDefaultBend, -1f, 1f);
+            r.fadeOutBend = Num(n, "fadeOutBend", path, SoddModulation.FmodDefaultBend, -1f, 1f);
             var ins = Obj(n, "instrument", path);
             if (ins == null) { Err(path, "falta 'instrument'"); return r; }
             string ip = path + "/instrument";

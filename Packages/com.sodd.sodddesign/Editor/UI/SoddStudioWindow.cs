@@ -134,7 +134,7 @@ namespace Sodd.Design.Editor
             snap.RegisterValueChangedCallback(e => _s.Snap = snapVals[Mathf.Max(0, snaps.IndexOf(e.newValue))]);
             _root.Q<Button>("btn-zoom-in").clicked += () => { _s.PixelsPerSecond = Mathf.Min(4000, _s.PixelsPerSecond * 1.3f); _s.NotifyChanged(); };
             _root.Q<Button>("btn-zoom-out").clicked += () => { _s.PixelsPerSecond = Mathf.Max(10, _s.PixelsPerSecond / 1.3f); _s.NotifyChanged(); };
-            _root.Q<Button>("btn-zoom-fit").clicked += ZoomToFit;
+            _root.Q<Button>("btn-zoom-fit").clicked += () => ZoomToFit();
             _root.Q<Button>("btn-mixer").clicked += SoddMixerWindow.Open;
             _root.Q<Button>("btn-profiler").clicked += SoddProfilerWindow.Open;
             _root.Q<Button>("btn-validate").clicked += () =>
@@ -308,10 +308,13 @@ namespace Sodd.Design.Editor
             _emptyTitle.text = title; _emptyText.text = text;
         }
 
-        void ZoomToFit()
+        /// <summary>Seconds shown at least when an event opens: a 0.4 s shot filling the window is hard to read.</summary>
+        const float OpenSeconds = 2f;
+
+        void ZoomToFit(float minSeconds = 0.05f)
         {
             if (!HasEvent) return;
-            float len = Mathf.Max(0.5f, _s.Asset.data.Length);
+            float len = Mathf.Max(minSeconds, _s.Asset.data.Length);
             float w = Mathf.Max(100, _canvasHost.contentRect.width - 20);
             _s.PixelsPerSecond = Mathf.Clamp(w / len, 10, 4000);
             _s.Offset = 0;
@@ -415,7 +418,7 @@ namespace Sodd.Design.Editor
             _s.SelTrack = _s.SelRegion = _s.SelMarker = -1;
             _s.Playhead = 0;
             RefreshAll();
-            ZoomToFit();
+            ZoomToFit(OpenSeconds);
         }
 
         void TreeContext(ContextualMenuPopulateEvent e)
@@ -841,6 +844,7 @@ namespace Sodd.Design.Editor
             {
                 if (!TriggerFor(r.ptr, out var t)) { r.label.text = "—"; continue; }
                 var ctx = new SoddModContext { local = local, global = engine?.Parameters.Values, time = 0f, stopTime = -1f, triggerSeed = t.seed, instanceSeed = t.instanceSeed };
+                ctx = SoddModulation.ContextFor(r.ptr, ctx);
                 float val = SoddModulation.Evaluate(r.prop, r.kind, ref ctx);
                 string s = val.ToString(Mathf.Abs(val) >= 100 ? "0" : "0.0#");
                 if ((r.unit == "dB" || r.unit == "st") && val > 0) s = "+" + s;

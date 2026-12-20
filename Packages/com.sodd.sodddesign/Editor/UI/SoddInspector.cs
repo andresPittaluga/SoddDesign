@@ -458,8 +458,10 @@ namespace Sodd.Design.Editor
             s.Add(Num("Largo (s)", reg.length, rp + "/length", "Duración"));
             s.Add(Num("Fade in (s)", reg.fadeIn, rp + "/fadeIn", "Fade de entrada"));
             s.Add(Enum("Curva in", reg.fadeInCurve, rp + "/fadeInCurve", "Forma del fade in"));
+            if (reg.fadeInCurve == SoddFadeCurve.Fmod) s.Add(Num("Curvatura in", reg.fadeInBend, rp + "/fadeInBend", "-1 a 1. 0 = recta; 0.25 = la de FMOD por defecto; negativo = más bajo durante el fade"));
             s.Add(Num("Fade out (s)", reg.fadeOut, rp + "/fadeOut", "Fade de salida"));
             s.Add(Enum("Curva out", reg.fadeOutCurve, rp + "/fadeOutCurve", "Forma del fade out"));
+            if (reg.fadeOutCurve == SoddFadeCurve.Fmod) s.Add(Num("Curvatura out", reg.fadeOutBend, rp + "/fadeOutBend", "-1 a 1. 0 = recta; 0.25 = la de FMOD por defecto; negativo = más bajo durante el fade"));
 
             var ins = reg.instrument;
             var si = Section(root, "Instrumento");

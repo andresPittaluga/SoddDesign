@@ -17,6 +17,7 @@ namespace Sodd.Design
 
         Transform _listener;
         float _listenerSearch;
+        int _preloadEvent, _preloadClip;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -95,6 +96,25 @@ namespace Sodd.Design
             if (_listener != null) Engine.ListenerPosition = _listener.position;
             Engine.Update(AudioSettings.dspTime, Time.unscaledDeltaTime);
             SoddReverbZone.UpdateZones(Engine.ListenerPosition, Engine.Snapshots.Mixer);
+            PreloadClips();
+        }
+
+        /// <summary>
+        /// Loads the clips of the registry, a few milliseconds per frame. A clip that loads on its first play starts late,
+        /// out of step with the other layers of its event.
+        /// </summary>
+        void PreloadClips()
+        {
+            var reg = SoddEvents.Registry;
+            if (reg == null || _preloadEvent >= reg.events.Length) return;
+            double until = Time.realtimeSinceStartupAsDouble + 0.003;
+            while (_preloadEvent < reg.events.Length && Time.realtimeSinceStartupAsDouble < until)
+            {
+                var e = reg.events[_preloadEvent];
+                if (e == null || _preloadClip >= e.clips.Length) { _preloadEvent++; _preloadClip = 0; continue; }
+                var c = e.clips[_preloadClip++];
+                if (c != null && c.loadType != AudioClipLoadType.Streaming && c.loadState == AudioDataLoadState.Unloaded) c.LoadAudioData();
+            }
         }
 
         void OnDestroy()
