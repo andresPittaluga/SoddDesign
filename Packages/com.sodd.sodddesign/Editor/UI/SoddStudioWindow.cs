@@ -77,7 +77,10 @@ namespace Sodd.Design.Editor
             SoddAssetPostprocessor.Changed += QueueRefresh;
             _s.Changed += OnStateChanged;
             _s.SelectionChanged += BuildInspector;
+            SoddPreview.AuditionStarting += StopForAudition;
         }
+
+        void StopForAudition() => StopPreview(true);
 
         void OnDisable()
         {
@@ -86,6 +89,7 @@ namespace Sodd.Design.Editor
             SoddAssetPostprocessor.Changed -= QueueRefresh;
             _s.Changed -= OnStateChanged;
             _s.SelectionChanged -= BuildInspector;
+            SoddPreview.AuditionStarting -= StopForAudition;
             if (_inst.IsValid) { _inst.Stop(SoddStopMode.Immediate); _inst.Release(); }
         }
 
@@ -796,6 +800,7 @@ namespace Sodd.Design.Editor
             if (!HasEvent) return;
             _userStopped = false;
             _triggers.Clear();
+            SoddPreview.StopAudition();
             if (_inst.IsValid) { _inst.Stop(SoddStopMode.Immediate); _inst.Release(); }
             _inst = SoddPreview.CreateInstance(_s.Asset);
             if (!_inst.IsValid) return;

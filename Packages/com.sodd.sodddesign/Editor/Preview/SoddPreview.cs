@@ -19,6 +19,8 @@ namespace Sodd.Design.Editor
         static SoddEventInstance s_audition;
 
         public static event Action Updated;
+        /// <summary>Raised when a single clip starts to play, so other previews can stop.</summary>
+        public static event Action AuditionStarting;
 
         static SoddPreview()
         {
@@ -109,7 +111,8 @@ namespace Sodd.Design.Editor
             if (e == null || asset == null || asset.data == null) return default;
             var tracks = asset.data.tracks;
             if (track < 0 || track >= tracks.Length || region < 0 || region >= tracks[track].regions.Length) return default;
-            if (s_audition.IsValid) s_audition.Stop(SoddStopMode.Immediate);
+            StopAudition();
+            AuditionStarting?.Invoke();
             var inst = e.CreateInstance(asset);
             if (!inst.IsValid) return inst;
             var s = inst.State;
@@ -121,6 +124,12 @@ namespace Sodd.Design.Editor
             s_instances.Add(inst);
             s_audition = inst;
             return inst;
+        }
+
+        public static void StopAudition()
+        {
+            if (s_audition.IsValid) s_audition.Stop(SoddStopMode.Immediate);
+            s_audition = default;
         }
 
         public static void StopAll()

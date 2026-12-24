@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.1.15] - 2026-12-24
+- Studio: el play del evento y el ▶ de un clip ya no suenan uno encima del otro; arrancar uno frena al otro (`SoddPreview.StopAudition`, `SoddPreview.AuditionStarting`).
+
 ## [0.1.14] - 2026-12-24
 - Los fades de región vuelven a aplicarse en el volumen de la voz. Con el filtro por muestra (`SoddRegionFade`) activo, la voz salía a escala completa: ignoraba volumen, bus y distancia, y saturaba la salida. Costo: el fade se actualiza una vez por frame.
 - Studio: cada clip de un instrumento con varios clips tiene volumen (dB), pitch (semitonos) y start offset, y un botón ▶ que lo reproduce solo, por la cadena completa del evento (`SoddPreview.PlayClip`).
