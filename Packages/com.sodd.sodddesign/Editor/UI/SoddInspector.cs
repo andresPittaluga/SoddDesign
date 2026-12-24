@@ -36,6 +36,52 @@ namespace Sodd.Design.Editor
             return s;
         }
 
+        static string ClipJson(SoddClipRef c) => ClipJson(c.path, string.IsNullOrEmpty(c.path) ? c.guid : null, c.weight, c.volume, c.pitch, c.startOffset);
+
+        static string ClipJson(string path, string guid, float weight, float volume, float pitch, float startOffset)
+        {
+            bool plain = string.IsNullOrEmpty(guid) && Mathf.Approximately(weight, 1f) && volume == 0f && pitch == 0f && startOffset == 0f;
+            if (plain) return J(path);
+            var sb = new System.Text.StringBuilder("{");
+            if (!string.IsNullOrEmpty(guid)) sb.Append("\"guid\":").Append(J(guid)).Append(',');
+            sb.Append("\"path\":").Append(J(path));
+            if (!Mathf.Approximately(weight, 1f)) sb.Append(",\"weight\":").Append(J(weight));
+            if (volume != 0f) sb.Append(",\"volume\":").Append(J(volume));
+            if (pitch != 0f) sb.Append(",\"pitch\":").Append(J(pitch));
+            if (startOffset != 0f) sb.Append(",\"startOffset\":").Append(J(startOffset));
+            return sb.Append('}').ToString();
+        }
+
+        void WriteClips(SoddInstrument ins, string ip, Func<int, SoddClipRef, string> entry, string appended = null)
+        {
+            var sb = new System.Text.StringBuilder("[");
+            for (int k = 0; k < ins.clips.Length; k++) sb.Append(k > 0 ? "," : "").Append(entry(k, ins.clips[k]));
+            if (appended != null) sb.Append(ins.clips.Length > 0 ? "," : "").Append(appended);
+            sb.Append(']');
+            bool hasClipKey = SoddJson.Resolve(SoddJson.Parse(SoddCommands.GetEvent(_evt).data), ip + "/clip") != null;
+            Patch("[" + (hasClipKey ? "{\"op\":\"remove\",\"path\":\"" + ip + "/clip\"}," : "") +
+                  "{\"op\":\"add\",\"path\":\"" + ip + "/clips\",\"value\":" + sb + "}]");
+        }
+
+        VisualElement ClipSettings(SoddInstrument ins, string ip, int idx)
+        {
+            var cr = ins.clips[idx];
+            string key = _evt + ip + "/clips/" + idx;
+            bool edited = cr.volume != 0f || cr.pitch != 0f || cr.startOffset != 0f;
+            var fold = new Foldout { text = edited ? $"Ajustes · {cr.volume:+0.#;-0.#;0} dB · {cr.pitch:+0.#;-0.#;0} st" : "Ajustes de este clip", value = s_openMods.Contains(key) };
+            fold.RegisterValueChangedCallback(e => { if (e.target != fold) return; if (e.newValue) s_openMods.Add(key); else s_openMods.Remove(key); });
+            VisualElement Field(string label, float value, string tooltip, Func<float, string> json)
+            {
+                var f = new FloatField(label) { value = value, isDelayed = true, tooltip = tooltip };
+                f.RegisterValueChangedCallback(e => { e.StopPropagation(); WriteClips(ins, ip, (k, c) => k == idx ? json(e.newValue) : ClipJson(c)); });
+                return Row(f);
+            }
+            fold.Add(Field("Volumen (dB)", cr.volume, "Se suma al volumen del instrumento", v => ClipJson(cr.path, string.IsNullOrEmpty(cr.path) ? cr.guid : null, cr.weight, v, cr.pitch, cr.startOffset)));
+            fold.Add(Field("Pitch (st)", cr.pitch, "Semitonos, se suman al pitch del instrumento", v => ClipJson(cr.path, string.IsNullOrEmpty(cr.path) ? cr.guid : null, cr.weight, cr.volume, v, cr.startOffset)));
+            fold.Add(Field("Start offset (s)", cr.startOffset, "Segundos de este clip a saltear", v => ClipJson(cr.path, string.IsNullOrEmpty(cr.path) ? cr.guid : null, cr.weight, cr.volume, cr.pitch, Mathf.Max(0f, v))));
+            return fold;
+        }
+
         static Button Btn(string text, Action a, string tooltip = null, string extra = null)
         {
             var b = new Button(a) { text = text, tooltip = tooltip };
@@ -480,29 +526,27 @@ namespace Sodd.Design.Editor
                     of.RegisterValueChangedCallback(e =>
                     {
                         if (e.newValue == null) return;
-                        Set($"{ip}/clips/{idx}", J(AssetDatabase.GetAssetPath(e.newValue)));
+                        string newPath = AssetDatabase.GetAssetPath(e.newValue);
+                        WriteClips(ins, ip, (k, c) => k == idx ? ClipJson(newPath, null, c.weight, c.volume, c.pitch, c.startOffset) : ClipJson(c));
                     });
+                    int trackIdx = t, regionIdx = g;
+                    r.Add(Btn("▶", () => SoddPreview.PlayClip(_a, trackIdx, regionIdx, idx), "Escuchar solo este clip", "sd-btn--icon"));
                     r.Add(of);
                     if (ins.type == SoddInstrumentType.RandomClip)
                     {
                         var w = new FloatField { value = cr.weight, isDelayed = true, tooltip = "Peso relativo", style = { width = 40 } };
-                        w.RegisterValueChangedCallback(e => Set($"{ip}/clips/{idx}/weight", J(e.newValue)));
+                        w.RegisterValueChangedCallback(e => WriteClips(ins, ip, (k, c) => k == idx ? ClipJson(c.path, string.IsNullOrEmpty(c.path) ? c.guid : null, e.newValue, c.volume, c.pitch, c.startOffset) : ClipJson(c)));
                         r.Add(w);
                     }
                     r.Add(Btn("✕", () => Patch($"[{{\"op\":\"remove\",\"path\":\"{ip}/clips/{idx}\"}}]"), "Quitar clip", "sd-btn--icon"));
                     si.Add(r);
+                    if (ins.clips.Length > 1) si.Add(ClipSettings(ins, ip, idx));
                 }
                 var addClip = new ObjectField("＋ Clip") { objectType = typeof(AudioClip), tooltip = "Soltá o elegí un AudioClip para agregarlo" };
                 addClip.RegisterValueChangedCallback(e =>
                 {
                     if (e.newValue == null) return;
-                    // Reescribe la lista completa como "clips" (y quita el atajo "clip") en un solo paso de undo.
-                    var arr = JsonNode.NewArray();
-                    foreach (var c in ins.clips) arr.Add(JsonNode.From(c.path));
-                    arr.Add(JsonNode.From(AssetDatabase.GetAssetPath(e.newValue)));
-                    bool hasClipKey = SoddJson.Resolve(SoddJson.Parse(SoddCommands.GetEvent(_evt).data), ip + "/clip") != null;
-                    Patch("[" + (hasClipKey ? "{\"op\":\"remove\",\"path\":\"" + ip + "/clip\"}," : "") +
-                          "{\"op\":\"add\",\"path\":\"" + ip + "/clips\",\"value\":" + SoddJson.Write(arr, false) + "}]");
+                    WriteClips(ins, ip, (k, c) => ClipJson(c), J(AssetDatabase.GetAssetPath(e.newValue)));
                 });
                 si.Add(Row(addClip));
                 if (ins.type == SoddInstrumentType.RandomClip) si.Add(Bool("Evitar repetir", ins.avoidRepeat, ip + "/avoidRepeat", "No elegir el mismo clip dos veces seguidas"));

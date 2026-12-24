@@ -16,6 +16,7 @@ namespace Sodd.Design.Editor
         static GameObject s_root;
         static double s_lastTime;
         static readonly List<SoddEventInstance> s_instances = new List<SoddEventInstance>();
+        static SoddEventInstance s_audition;
 
         public static event Action Updated;
 
@@ -80,6 +81,7 @@ namespace Sodd.Design.Editor
             if (e == null || asset == null) return default;
             var inst = e.CreateInstance(asset);
             if (!inst.IsValid) return inst;
+            inst.State.ignoreCooldown = inst.State.stealWhenFull = true;
             inst.Set3DPosition(e.ListenerPosition);
             if (parameters != null)
                 foreach (var kv in parameters)
@@ -94,13 +96,38 @@ namespace Sodd.Design.Editor
         public static SoddEventInstance CreateInstance(SoddEventAsset asset)
         {
             var e = Engine;
-            return e != null && asset != null ? e.CreateInstance(asset) : default;
+            if (e == null || asset == null) return default;
+            var inst = e.CreateInstance(asset);
+            if (inst.IsValid) inst.State.ignoreCooldown = inst.State.stealWhenFull = true;
+            return inst;
+        }
+
+        /// <summary>Plays one clip of an instrument alone, through the event's full chain (volumes, pitch, effects, bus).</summary>
+        public static SoddEventInstance PlayClip(SoddEventAsset asset, int track, int region, int clip)
+        {
+            var e = Engine;
+            if (e == null || asset == null || asset.data == null) return default;
+            var tracks = asset.data.tracks;
+            if (track < 0 || track >= tracks.Length || region < 0 || region >= tracks[track].regions.Length) return default;
+            if (s_audition.IsValid) s_audition.Stop(SoddStopMode.Immediate);
+            var inst = e.CreateInstance(asset);
+            if (!inst.IsValid) return inst;
+            var s = inst.State;
+            s.ignoreCooldown = s.stealWhenFull = true;
+            s.soloTrack = track; s.soloRegion = region; s.soloClip = clip;
+            inst.Set3DPosition(e.ListenerPosition);
+            inst.StartFrom(tracks[track].regions[region].start);
+            inst.Release();
+            s_instances.Add(inst);
+            s_audition = inst;
+            return inst;
         }
 
         public static void StopAll()
         {
             Engine?.StopAll(null, SoddStopMode.Immediate);
             s_instances.Clear();
+            s_audition = default;
         }
 
         public static void Shutdown()
@@ -113,6 +140,7 @@ namespace Sodd.Design.Editor
             if (s_root != null) UnityEngine.Object.DestroyImmediate(s_root);
             s_root = null;
             s_instances.Clear();
+            s_audition = default;
         }
 
         /// <summary>Avanza el preview manualmente (tests en batchmode, donde EditorApplication.update puede no correr).</summary>

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.14] - 2026-12-24
+- Los fades de región vuelven a aplicarse en el volumen de la voz. Con el filtro por muestra (`SoddRegionFade`) activo, la voz salía a escala completa: ignoraba volumen, bus y distancia, y saturaba la salida. Costo: el fade se actualiza una vez por frame.
+- Studio: cada clip de un instrumento con varios clips tiene volumen (dB), pitch (semitonos) y start offset, y un botón ▶ que lo reproduce solo, por la cadena completa del evento (`SoddPreview.PlayClip`).
+- Studio: agregar un clip o cambiar el archivo o el peso de uno ya no borra los ajustes de los demás clips.
+- El preview ignora el cooldown del evento. Antes un play se perdía en silencio dentro del cooldown, o después de una sesión de Play Mode.
+- El motor descarta un `lastStartTime` posterior a su propio reloj (dato de otro motor).
+- Las instancias de preview toman el lugar de la más vieja cuando el evento está lleno, también con `stealMode: None`.
+- Studio: el botón play reinicia un evento que ya no tiene nada por sonar, y arranca durante el fade de un stop.
+
 ## [0.1.13] - 2026-12-19
 - Los moduladores Random del evento y de los tracks sortean un valor por disparo, común a todas las capas (como el master de FMOD). Antes cada región tenía el suyo y las capas se separaban.
 - Dos propiedades con moduladores Random (pitch del evento y del instrumento, volumen y pitch) ya no sortean el mismo número.

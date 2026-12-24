@@ -72,6 +72,8 @@ namespace Sodd.Design
         public int virtualVoices;
         public float volumeScale = 1f;
         public float pitchScale = 1f;
+        public bool ignoreCooldown, stealWhenFull;
+        public int soloTrack = -1, soloRegion = -1, soloClip = -1;
         public Action<SoddEventInstance, string> onMarker;
         public Action<SoddEventInstance> onStopped;
         public Action<SoddEventInstance, string> onLoopExit;
@@ -86,6 +88,7 @@ namespace Sodd.Design
             voiceCount = 0; mkCount = 0; segCount = 0; childCount = 0;
             stopElapsed = -1f; elapsed = 0f; triggerCounter = 0; virtualVoices = 0; tlCount = 0; volumeScale = 1f; pitchScale = 1f;
             paused = userPaused = false;
+            ignoreCooldown = stealWhenFull = false; soloTrack = soloRegion = soloClip = -1;
             seq = null;
             onMarker = null; onStopped = null; onLoopExit = null;
             for (int i = 0; i < MaxLoops; i++) loopExited[i] = false;
@@ -223,7 +226,7 @@ namespace Sodd.Design
             if (s.state == SoddInstanceState.Playing || s.state == SoddInstanceState.Stopping) StopInternal(s, SoddStopMode.Immediate, false);
             var ev = s.ev;
             var a = s.asset;
-            if (ev.cooldown > 0f && _time - a.lastStartTime < ev.cooldown) { s.state = SoddInstanceState.Stopped; return; }
+            if (ev.cooldown > 0f && !s.ignoreCooldown && a.lastStartTime <= _time && _time - a.lastStartTime < ev.cooldown) { s.state = SoddInstanceState.Stopped; return; }
             if (ev.maxInstances > 0 && !EnforceMaxInstances(s)) { s.state = SoddInstanceState.Stopped; return; }
             a.lastStartTime = _time;
             s.state = SoddInstanceState.Playing;
@@ -253,7 +256,7 @@ namespace Sodd.Design
                 if (quietest == null || o.audibility < quietest.audibility) quietest = o;
             }
             if (count < s.ev.maxInstances) return true;
-            switch (s.ev.stealMode)
+            switch (s.stealWhenFull && s.ev.stealMode == SoddStealMode.None ? SoddStealMode.Oldest : s.ev.stealMode)
             {
                 case SoddStealMode.Oldest: StopInternal(oldest, SoddStopMode.Immediate, true); StatStolen++; return true;
                 case SoddStealMode.Quietest: StopInternal(quietest, SoddStopMode.Immediate, true); StatStolen++; return true;
@@ -461,6 +464,7 @@ namespace Sodd.Design
                 var regions = ev.tracks[ti].regions;
                 for (int ri = 0; ri < regions.Length; ri++)
                 {
+                    if (s.soloRegion >= 0 && (ti != s.soloTrack || ri != s.soloRegion)) continue;
                     double st = regions[ri].start;
                     if (st >= t0 - 1e-9 && st < t1 - 1e-9) TriggerRegion(s, ti, ri, dspAtT0 + (st - t0), 0f);
                 }
@@ -485,6 +489,7 @@ namespace Sodd.Design
                 var regions = ev.tracks[ti].regions;
                 for (int ri = 0; ri < regions.Length; ri++)
                 {
+                    if (s.soloRegion >= 0 && (ti != s.soloTrack || ri != s.soloRegion)) continue;
                     var r = regions[ri];
                     if (r.start < t - 1e-6 && r.End > t + 1e-6) TriggerRegion(s, ti, ri, dsp, (float)(t - r.start));
                 }
@@ -508,8 +513,12 @@ namespace Sodd.Design
         {
             return new SoddModContext
             {
-                local = s.local, global = Parameters.Values, time = time,
-                stopTime = s.stopElapsed, triggerSeed = triggerSeed, instanceSeed = s.instanceSeed,
+                local = s.local,
+                global = Parameters.Values,
+                time = time,
+                stopTime = s.stopElapsed,
+                triggerSeed = triggerSeed,
+                instanceSeed = s.instanceSeed,
             };
         }
 
@@ -582,8 +591,6 @@ namespace Sodd.Design
                 src.outputAudioMixerGroup = bus.MixerGroup;
                 v.transform.position = s.position;
                 v.effects?.Configure(ev.tracks[ti].effects);
-                v.effects?.Fade.SetShape(region);
-                v.effects?.Fade.SetStart(v.regionStartDsp);
                 src.timeSamples = Mathf.Clamp((int)(clipOffset * clip.frequency), 0, Mathf.Max(0, clip.samples - 1));
                 src.PlayScheduled(dsp);
                 src.SetScheduledEndTime(v.endDsp);
@@ -599,6 +606,12 @@ namespace Sodd.Design
             var clips = ins.clips;
             picked = NoClip;
             if (clips.Length == 0) return -1;
+            if (s.soloClip >= 0 && ti == s.soloTrack && ri == s.soloRegion)
+            {
+                int solo = Mathf.Min(s.soloClip, clips.Length - 1);
+                picked = clips[solo];
+                return picked.clipIndex >= 0 ? picked.clipIndex : (Headless ? solo : -1);
+            }
             int flat = s.asset.regionBase[ti] + ri;
             int pick;
             switch (ins.type)
@@ -621,17 +634,17 @@ namespace Sodd.Design
                         break;
                     }
                 case SoddInstrumentType.Sequential:
-                {
-                    var positions = s.asset.seqIndex;
-                    if (ins.sequenceScope == SoddSequenceScope.Instance)
                     {
-                        if (s.seq == null || s.seq.Length != positions.Length) s.seq = new int[positions.Length];
-                        positions = s.seq;
+                        var positions = s.asset.seqIndex;
+                        if (ins.sequenceScope == SoddSequenceScope.Instance)
+                        {
+                            if (s.seq == null || s.seq.Length != positions.Length) s.seq = new int[positions.Length];
+                            positions = s.seq;
+                        }
+                        pick = positions[flat] % clips.Length;
+                        positions[flat] = (pick + 1) % clips.Length;
+                        break;
                     }
-                    pick = positions[flat] % clips.Length;
-                    positions[flat] = (pick + 1) % clips.Length;
-                    break;
-                }
                 default:
                     pick = 0;
                     break;
@@ -747,8 +760,7 @@ namespace Sodd.Design
 
             var src = v.source;
             if (src == null) return;
-            // The region's fades run per sample in SoddRegionFade: per frame they would move the attack of short sounds.
-            src.volume = unfaded;
+            src.volume = gain;
             var evPitch = ctx.ForEvent(SoddModulation.SaltEventPitch);
             float semis = SoddModulation.Evaluate(ev.pitch, SoddPropKind.Semitones, ref evPitch) + SoddModulation.Evaluate(ins.pitch, SoddPropKind.Semitones, ref vctx) + v.clipSemis;
             src.pitch = Mathf.Clamp(SoddModulation.SemitonesToRatio(semis) * s.pitchScale, 0.05f, 4f);
@@ -889,8 +901,12 @@ namespace Sodd.Design
                 if (!s.alive || s.state == SoddInstanceState.Created || s.state == SoddInstanceState.Stopped) continue;
                 buffer[n++] = new InstanceInfo
                 {
-                    handle = new SoddEventInstance(this, i, s.gen), path = s.ev.path, timeline = TimelinePosition(s),
-                    voices = s.voiceCount, virtualVoices = s.virtualVoices, audibility = s.audibility,
+                    handle = new SoddEventInstance(this, i, s.gen),
+                    path = s.ev.path,
+                    timeline = TimelinePosition(s),
+                    voices = s.voiceCount,
+                    virtualVoices = s.virtualVoices,
+                    audibility = s.audibility,
                     stopping = s.state == SoddInstanceState.Stopping,
                 };
             }

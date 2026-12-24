@@ -768,8 +768,21 @@ namespace Sodd.Design.Editor
         // ================================================================== transporte
         void TogglePlay()
         {
-            if (_inst.IsPlaying) { StopPreview(false); return; }
+            if (_inst.IsPlaying && !_userStopped && StillHasSound()) { StopPreview(false); return; }
             StartPreview();
+        }
+
+        bool StillHasSound()
+        {
+            var s = _inst.State;
+            if (s == null || !HasEvent) return false;
+            var d = _s.Asset.data;
+            if (s.voiceCount > 0 || d.loopRegions.Length > 0) return true;
+            float t = _inst.TimelinePosition;
+            foreach (var tr in d.tracks)
+                foreach (var r in tr.regions)
+                    if (r.start > t) return true;
+            return false;
         }
 
         void ToggleLoopPreview()
@@ -783,7 +796,7 @@ namespace Sodd.Design.Editor
             if (!HasEvent) return;
             _userStopped = false;
             _triggers.Clear();
-            if (_inst.IsValid) _inst.Release();
+            if (_inst.IsValid) { _inst.Stop(SoddStopMode.Immediate); _inst.Release(); }
             _inst = SoddPreview.CreateInstance(_s.Asset);
             if (!_inst.IsValid) return;
             _inst.Set3DPosition(SoddPreview.Engine.ListenerPosition);

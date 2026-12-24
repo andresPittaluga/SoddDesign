@@ -352,5 +352,61 @@ namespace Sodd.Design.Tests
                 if (e.GetVoice(k, out _, out _, out _, out float g)) gain = g;
             NUnit.Framework.Assert.AreEqual(0.5f, gain, 0.01f, "-6 dB on the clip halves the voice");
         }
+
+        [NUnit.Framework.Test]
+        public void CooldownIgnoresAStartTimeFromAnotherEngine()
+        {
+            var e = TestUtil.Headless();
+            var a = TestUtil.MakeAsset(TestUtil.Event("cdstale", "\"cooldown\": 0.5", TestUtil.Track(TestUtil.Region(0, 0.1f))));
+            a.lastStartTime = 300f;
+            var inst = e.CreateInstance(a); inst.Start();
+            NUnit.Framework.Assert.IsTrue(inst.IsPlaying);
+        }
+
+        [NUnit.Framework.Test]
+        public void InstanceCanIgnoreTheCooldown()
+        {
+            var e = TestUtil.Headless();
+            var a = TestUtil.MakeAsset(TestUtil.Event("cdskip", "\"cooldown\": 0.5", TestUtil.Track(TestUtil.Region(0, 0.1f))));
+            var first = e.CreateInstance(a); first.Start();
+            TestUtil.Run(e, 0, 0.1);
+            var second = e.CreateInstance(a); second.State.ignoreCooldown = true; second.Start();
+            NUnit.Framework.Assert.IsTrue(second.IsPlaying);
+        }
+
+        [NUnit.Framework.Test]
+        public void SoloPlaysOnlyTheChosenClipOfTheChosenRegion()
+        {
+            var e = TestUtil.Headless();
+            string multi = "{ \"start\": 0, \"length\": 1, \"instrument\": { \"type\": \"RandomClip\", \"clips\": [ \"Assets/a.wav\", \"Assets/b.wav\", \"Assets/c.wav\" ] } }";
+            var a = TestUtil.MakeAsset(TestUtil.Event("solo", "", TestUtil.Track(TestUtil.Region(0, 1f)) + "," + TestUtil.Track(multi)));
+            for (int n = 0; n < 6; n++)
+            {
+                var inst = e.CreateInstance(a);
+                inst.State.soloTrack = 1; inst.State.soloRegion = 0; inst.State.soloClip = 2;
+                inst.Start();
+                TestUtil.Run(e, n, n + 0.2);
+                var log = new SoddTriggerInfo[4];
+                int count = inst.GetRecentTriggers(log);
+                NUnit.Framework.Assert.AreEqual(1, count, "only the solo region triggers");
+                NUnit.Framework.Assert.AreEqual(1, log[0].track);
+                NUnit.Framework.Assert.AreEqual(2, log[0].clip);
+                inst.Stop(SoddStopMode.Immediate); inst.Release();
+            }
+        }
+
+        [NUnit.Framework.Test]
+        public void StealWhenFullTakesTheOldestSlotEvenWithStealModeNone()
+        {
+            var e = TestUtil.Headless();
+            var a = TestUtil.MakeAsset(TestUtil.Event("full", "\"maxInstances\": 1, \"stealMode\": \"None\"", TestUtil.Track(TestUtil.Region(0, 1f))));
+            var first = e.CreateInstance(a); first.Start();
+            TestUtil.Run(e, 0, 0.1);
+            var refused = e.CreateInstance(a); refused.Start();
+            NUnit.Framework.Assert.IsFalse(refused.IsPlaying);
+            var second = e.CreateInstance(a); second.State.stealWhenFull = true; second.Start();
+            NUnit.Framework.Assert.IsTrue(second.IsPlaying);
+            NUnit.Framework.Assert.IsFalse(first.IsPlaying);
+        }
     }
 }
